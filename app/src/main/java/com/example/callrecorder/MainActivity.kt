@@ -16,6 +16,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -110,7 +112,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Column(
                         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                            .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -137,9 +139,9 @@ class MainActivity : ComponentActivity() {
                             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Text("AUTOMATIC RECORDING", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                                        Text("AUTOMATIC RECORDING", color = mutedText, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                                         Spacer(Modifier.height(5.dp))
-                                        Text(if (autoRecord) "You're all set" else "Recording is paused", color = SoftWhite, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(if (autoRecord) "You're all set" else "Recording is paused", color = mainText, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                                         Text(
                                             if (autoRecord) "Incoming and outgoing calls are monitored" else "Turn this on to monitor incoming and outgoing calls",
                                             color = Muted, fontSize = 12.sp
@@ -172,7 +174,7 @@ class MainActivity : ComponentActivity() {
                         }
 
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF243B50).copy(alpha = 0.92f)),
+                            colors = CardDefaults.cardColors(containerColor = if (darkTheme) Color(0xFF243B50) else Color(0xFFEAF0F6)),
                             shape = RoundedCornerShape(18.dp)
                         ) {
                             Row(Modifier.padding(15.dp), verticalAlignment = Alignment.Top) {
@@ -199,12 +201,12 @@ class MainActivity : ComponentActivity() {
 
                         if (recordings.isEmpty()) {
                             Card(
-                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.055f)),
                                 shape = RoundedCornerShape(22.dp)
                             ) {
                                 Column(
-                                    Modifier.fillMaxSize().padding(24.dp),
+                                    Modifier.fillMaxWidth().padding(24.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
                                 ) {
@@ -218,14 +220,13 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         } else {
-                            LazyColumn(
-                                Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                contentPadding = PaddingValues(bottom = 8.dp)
+                            Column(
+                                Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(recordings, key = { it.uri.toString() }) { recording ->
+                                recordings.forEach { recording ->
                                     Card(
-                                        colors = CardDefaults.cardColors(containerColor = CardBlue),
+                                        colors = CardDefaults.cardColors(containerColor = cardBg),
                                         shape = RoundedCornerShape(17.dp)
                                     ) {
                                         Row(
