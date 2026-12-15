@@ -102,26 +102,29 @@ class CallMonitorService : Service() {
                 put(MediaStore.Audio.Media.RELATIVE_PATH, relativePath)
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
             }
-            newUri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+            val inserted = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                 ?: error("MediaStore could not create the recording")
-            newDescriptor = contentResolver.openFileDescriptor(newUri, "w")
+            newUri = inserted
+            val fileDescriptor = contentResolver.openFileDescriptor(inserted, "w")
                 ?: error("Could not open recording file")
-            newRecorder = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else {
+            newDescriptor = fileDescriptor
+            val mediaRecorder = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else {
                 @Suppress("DEPRECATION")
                 MediaRecorder()
             }
-            newRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
-            newRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            newRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            newRecorder.setAudioEncodingBitRate(96_000)
-            newRecorder.setAudioSamplingRate(44_100)
-            newRecorder.setOutputFile(newDescriptor.fileDescriptor)
-            newRecorder.prepare()
-            newRecorder.start()
+            newRecorder = mediaRecorder
+            mediaRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            mediaRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            mediaRecorder.setAudioEncodingBitRate(96_000)
+            mediaRecorder.setAudioSamplingRate(44_100)
+            mediaRecorder.setOutputFile(fileDescriptor.fileDescriptor)
+            mediaRecorder.prepare()
+            mediaRecorder.start()
 
-            recordingUri = newUri
-            descriptor = newDescriptor
-            recorder = newRecorder
+            recordingUri = inserted
+            descriptor = fileDescriptor
+            recorder = mediaRecorder
             updateNotification("Recording call microphone audio")
         } catch (error: Exception) {
             runCatching { newRecorder?.release() }
