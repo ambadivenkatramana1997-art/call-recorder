@@ -31,10 +31,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 
-data class CallRecording(val uri: Uri, val name: String)
+data class CallRecording(val uri: Uri, val name: String, val dateTime: String)
 
 private val Ink = Color(0xFF101C2C)
 private val DeepBlue = Color(0xFF142943)
@@ -58,15 +62,16 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val colors = darkColorScheme(
-                primary = Teal,
-                onPrimary = Ink,
-                secondary = Color(0xFF8CB8FF),
-                background = Ink,
-                surface = CardBlue,
-                onSurface = SoftWhite,
-                onBackground = SoftWhite
-            )
+            var darkTheme by remember { mutableStateOf(prefs.getBoolean("dark_theme", true)) }
+            var fontScale by remember { mutableFloatStateOf(prefs.getFloat("font_scale", 1.0f)) }
+            var letterSpacing by remember { mutableFloatStateOf(prefs.getFloat("letter_spacing", 1.0f)) }
+            val pageBg = if (darkTheme) Ink else Color(0xFFF3F6FA)
+            val cardBg = if (darkTheme) CardBlue else Color.White
+            val mainText = if (darkTheme) SoftWhite else Color(0xFF182638)
+            val mutedText = if (darkTheme) Muted else Color(0xFF607184)
+            val colors = if (darkTheme) darkColorScheme(primary = Teal, onPrimary = Ink, background = pageBg, surface = cardBg, onSurface = mainText, onBackground = mainText)
+                else lightColorScheme(primary = Color(0xFF087F76), onPrimary = Color.White, background = pageBg, surface = cardBg, onSurface = mainText, onBackground = mainText)
+            CompositionLocalProvider(LocalDensity provides LocalDensity.current.copy(fontScale = fontScale)) {
             MaterialTheme(colorScheme = colors) {
                 var autoRecord by remember { mutableStateOf(getPreferences(Context.MODE_PRIVATE).getBoolean("auto_record", false)) }
                 var message by remember { mutableStateOf("") }
@@ -100,7 +105,7 @@ class MainActivity : ComponentActivity() {
 
                 Box(
                     Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(listOf(Ink, DeepBlue, Color(0xFF0C2634)))
+                        Brush.verticalGradient(listOf(pageBg, if (darkTheme) DeepBlue else Color(0xFFE5EDF5), pageBg))
                     )
                 ) {
                     Column(
@@ -116,8 +121,8 @@ class MainActivity : ComponentActivity() {
                             }
                             Spacer(Modifier.width(13.dp))
                             Column(Modifier.weight(1f)) {
-                                Text("CALL RECORDER", color = Teal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                                Text("Your conversations", color = SoftWhite, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                                Text("CALL RECORDER", color = Teal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = (2f * letterSpacing).sp)
+                                Text("Your conversations", color = mainText, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                             }
                             Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.08f)) {
                                 Text("●", color = if (autoRecord) Teal else Muted, modifier = Modifier.padding(12.dp), fontSize = 12.sp)
@@ -125,7 +130,7 @@ class MainActivity : ComponentActivity() {
                         }
 
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = CardBlue),
+                            colors = CardDefaults.cardColors(containerColor = cardBg),
                             shape = RoundedCornerShape(24.dp),
                             elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
                         ) {
@@ -186,7 +191,7 @@ class MainActivity : ComponentActivity() {
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("Your recordings", color = SoftWhite, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text("Your recordings", color = mainText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                 Text("${recordings.size} saved file${if (recordings.size == 1) "" else "s"}", color = Muted, fontSize = 12.sp)
                             }
                             TextButton(onClick = { refresh() }) { Text("↻  Refresh", color = Teal) }
@@ -232,8 +237,9 @@ class MainActivity : ComponentActivity() {
                                             }
                                             Spacer(Modifier.width(11.dp))
                                             Column(Modifier.weight(1f)) {
-                                                Text(recording.name.removeSuffix(".m4a"), color = SoftWhite, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text("MPEG-4 audio", color = Muted, fontSize = 10.sp)
+                                                Text(recording.name.removeSuffix(".m4a"), color = mainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(recording.dateTime, color = mutedText, fontSize = 11.sp)
+                                                Text("MPEG-4 audio", color = mutedText, fontSize = 10.sp)
                                             }
                                             TextButton(onClick = {
                                                 if (playingUri == recording.uri) stopPlayback() else playRecording(recording.uri)
@@ -250,10 +256,26 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        Text("Saved in ${recordingsFolder()}", color = Muted.copy(alpha = 0.75f), fontSize = 10.sp)
+                        Card(colors = CardDefaults.cardColors(containerColor = cardBg), shape = RoundedCornerShape(20.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("APPEARANCE", color = Teal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = (1.4f * letterSpacing).sp)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Theme", color = mainText, modifier = Modifier.weight(1f))
+                                    FilterChip(selected = darkTheme, onClick = { darkTheme = true; prefs.edit().putBoolean("dark_theme", true).apply() }, label = { Text("Dark") })
+                                    Spacer(Modifier.width(6.dp))
+                                    FilterChip(selected = !darkTheme, onClick = { darkTheme = false; prefs.edit().putBoolean("dark_theme", false).apply() }, label = { Text("Light") })
+                                }
+                                Text("Font size: ${(fontScale * 100).toInt()}%", color = mainText)
+                                Slider(value = fontScale, onValueChange = { fontScale = it }, onValueChangeFinished = { prefs.edit().putFloat("font_scale", fontScale).apply() }, valueRange = 0.85f..1.30f)
+                                Text("Letter spacing: ${String.format(Locale.US, "%.1f", letterSpacing)}", color = mainText)
+                                Slider(value = letterSpacing, onValueChange = { letterSpacing = it }, onValueChangeFinished = { prefs.edit().putFloat("letter_spacing", letterSpacing).apply() }, valueRange = 0.5f..1.8f)
+                            }
+                        }
+                        Text("Saved in ${recordingsFolder()}", color = mutedText.copy(alpha = 0.75f), fontSize = 10.sp)
                         if (message.isNotBlank()) Text(message, color = Teal, fontSize = 11.sp)
                     }
                 }
+            }
             }
         }
     }
@@ -273,7 +295,7 @@ class MainActivity : ComponentActivity() {
             "${Environment.DIRECTORY_RECORDINGS}/CallRecordings/"
         else "${Environment.DIRECTORY_MUSIC}/CallRecordings/"
         val result = mutableListOf<CallRecording>()
-        val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME)
+        val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.DATE_ADDED)
         val selection = "${MediaStore.Audio.Media.RELATIVE_PATH} = ? AND ${MediaStore.Audio.Media.IS_PENDING} = 0"
         contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, selection, arrayOf(folder),
@@ -281,11 +303,15 @@ class MainActivity : ComponentActivity() {
         )?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+            val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+            val formatter = SimpleDateFormat("dd MMM yyyy • hh:mm a", Locale.getDefault())
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
+                val dateTime = formatter.format(Date(cursor.getLong(dateCol) * 1000L))
                 result += CallRecording(
                     ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
-                    cursor.getString(nameCol)
+                    cursor.getString(nameCol),
+                    dateTime
                 )
             }
         }
