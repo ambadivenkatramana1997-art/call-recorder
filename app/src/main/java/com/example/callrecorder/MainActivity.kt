@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
@@ -73,7 +74,7 @@ class MainActivity : ComponentActivity() {
             val mutedText = if (darkTheme) Muted else Color(0xFF607184)
             val colors = if (darkTheme) darkColorScheme(primary = Teal, onPrimary = Ink, background = pageBg, surface = cardBg, onSurface = mainText, onBackground = mainText)
                 else lightColorScheme(primary = Color(0xFF087F76), onPrimary = Color.White, background = pageBg, surface = cardBg, onSurface = mainText, onBackground = mainText)
-            CompositionLocalProvider(LocalDensity provides LocalDensity.current.copy(fontScale = fontScale)) {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
             MaterialTheme(colorScheme = colors) {
                 var autoRecord by remember { mutableStateOf(getPreferences(Context.MODE_PRIVATE).getBoolean("auto_record", false)) }
                 var message by remember { mutableStateOf("") }
