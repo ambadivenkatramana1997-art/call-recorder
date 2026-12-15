@@ -24,7 +24,7 @@ import java.util.Locale
 
 class CallMonitorService : Service() {
     companion object {
-        const val RECORD_OUTGOING = false
+        const val RECORD_OUTGOING = true
         private const val CHANNEL_ID = "call_recording_monitor"
         private const val NOTIFICATION_ID = 4107
     }
