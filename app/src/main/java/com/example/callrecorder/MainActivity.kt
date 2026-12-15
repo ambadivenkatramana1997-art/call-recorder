@@ -34,6 +34,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val prefs = getPreferences(Context.MODE_PRIVATE)
+        val permissionsReady =
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        if (prefs.getBoolean("auto_record", false) && permissionsReady) {
+            ContextCompat.startForegroundService(this, Intent(this, CallMonitorService::class.java))
+        }
         setContent {
             var autoRecord by remember { mutableStateOf(getPreferences(Context.MODE_PRIVATE).getBoolean("auto_record", false)) }
             var message by remember { mutableStateOf("") }
@@ -173,10 +180,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopPlayback() {
-        player?.runCatching { stop() }
-        player?.release()
+        val active = player
         player = null
         playingUri = null
+        if (active != null) {
+            runCatching { active.stop() }
+            active.release()
+        }
     }
 
     override fun onDestroy() {
