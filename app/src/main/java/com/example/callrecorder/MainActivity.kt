@@ -1,192 +1,186 @@
 package com.example.callrecorder
 
 import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.MediaRecorder
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import kotlinx.coroutines.delay
+
+data class CallRecording(val uri: Uri, val name: String)
 
 class MainActivity : ComponentActivity() {
-    private var recorder: MediaRecorder? = null
-    private var currentFile: File? = null
+    private var player: MediaPlayer? = null
+    private var playingUri: Uri? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         setContent {
-            var isRecording by remember { mutableStateOf(false) }
-            var status by remember { mutableStateOf("Ready to record") }
-            var savedPath by remember { mutableStateOf("") }
+            var autoRecord by remember { mutableStateOf(getPreferences(Context.MODE_PRIVATE).getBoolean("auto_record", false)) }
+            var message by remember { mutableStateOf("") }
+            var recordings by remember { mutableStateOf(emptyList<CallRecording>()) }
+
+            fun refresh() { recordings = loadRecordings() }
 
             val permissionLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.RequestPermission()
-            ) { granted ->
+                ActivityResultContracts.RequestMultiplePermissions()
+            ) { result ->
+                val granted = result[Manifest.permission.RECORD_AUDIO] == true &&
+                    result[Manifest.permission.READ_PHONE_STATE] == true &&
+                    (Build.VERSION.SDK_INT < 33 ||
+                        result[Manifest.permission.POST_NOTIFICATIONS] == true ||
+                        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
                 if (granted) {
-                    startRecording(
-                        onStarted = {
-                            isRecording = true
-                            status = "Recording microphone audio"
-                        },
-                        onError = { message -> status = message }
-                    )
+                    getPreferences(Context.MODE_PRIVATE).edit().putBoolean("auto_record", true).apply()
+                    autoRecord = true
+                    ContextCompat.startForegroundService(this, Intent(this, CallMonitorService::class.java))
+                    message = "Call monitoring is enabled."
                 } else {
-                    status = "Microphone permission was denied."
+                    autoRecord = false
+                    getPreferences(Context.MODE_PRIVATE).edit().putBoolean("auto_record", false).apply()
+                    message = "Required permissions were not granted. Auto-record is off."
                 }
             }
 
+            LaunchedEffect(Unit) {
+                while (true) { refresh(); delay(2_000) }
+            }
+
             MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+                Surface(Modifier.fillMaxSize()) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.Center
+                        Modifier.fillMaxSize().padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("Voice Recorder", style = MaterialTheme.typography.headlineMedium)
-                        Spacer(Modifier.height(12.dp))
-                        Text("Records audio from this phone's microphone only.")
-                        Spacer(Modifier.height(8.dp))
+                        Text("Call Recorder", style = MaterialTheme.typography.headlineMedium)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Auto-record", style = MaterialTheme.typography.titleMedium)
+                                Text(if (autoRecord) "Monitoring phone call state" else "Off")
+                            }
+                            Switch(checked = autoRecord, onCheckedChange = { enabled ->
+                                if (enabled) {
+                                    val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_PHONE_STATE)
+                                    if (Build.VERSION.SDK_INT >= 33) permissions += Manifest.permission.POST_NOTIFICATIONS
+                                    permissionLauncher.launch(permissions.toTypedArray())
+                                } else {
+                                    stopService(Intent(this@MainActivity, CallMonitorService::class.java))
+                                    getPreferences(Context.MODE_PRIVATE).edit().putBoolean("auto_record", false).apply()
+                                    autoRecord = false
+                                    message = "Auto-record is off."
+                                }
+                            })
+                        }
                         Text(
-                            "This app does not capture cellular or WhatsApp call audio, " +
-                                "and it does not hide recording activity."
+                            "Consent notice: Record calls only with the consent of everyone on the call. " +
+                                "This app uses the microphone, not privileged call-audio access. " +
+                                "On Android 10+, the other person is captured only on speakerphone.",
+                            style = MaterialTheme.typography.bodyMedium
                         )
-                        Spacer(Modifier.height(24.dp))
-                        Text(status, style = MaterialTheme.typography.bodyLarge)
-                        Spacer(Modifier.height(16.dp))
-
-                        Button(
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !isRecording,
-                            onClick = {
-                                val granted = ContextCompat.checkSelfPermission(
-                                    this@MainActivity,
-                                    Manifest.permission.RECORD_AUDIO
-                                ) == PackageManager.PERMISSION_GRANTED
-
-                                if (granted) {
-                                    startRecording(
-                                        onStarted = {
-                                            isRecording = true
-                                            status = "Recording microphone audio"
-                                        },
-                                        onError = { message -> status = message }
-                                    )
-                                } else {
-                                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall)
+                        Text("Saved recordings", style = MaterialTheme.typography.titleLarge)
+                        if (recordings.isEmpty()) {
+                            Text("No recordings found.")
+                            Spacer(Modifier.weight(1f))
+                        } else {
+                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(recordings, key = { it.uri.toString() }) { recording ->
+                                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                        Text(recording.name)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(onClick = {
+                                                if (playingUri == recording.uri) stopPlayback() else playRecording(recording.uri)
+                                            }) { Text(if (playingUri == recording.uri) "Stop" else "Play") }
+                                            Button(onClick = {
+                                                if (playingUri == recording.uri) stopPlayback()
+                                                contentResolver.delete(recording.uri, null, null)
+                                                refresh()
+                                            }) { Text("Delete") }
+                                        }
+                                    }
                                 }
                             }
-                        ) {
-                            Text("Start recording")
                         }
-
-                        Spacer(Modifier.height(8.dp))
-                        Button(
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = isRecording,
-                            onClick = {
-                                val file = stopRecording()
-                                isRecording = false
-                                if (file != null) {
-                                    savedPath = file.absolutePath
-                                    status = "Recording saved."
-                                } else {
-                                    status = "Could not save recording."
-                                }
-                            }
-                        ) {
-                            Text("Stop and save")
-                        }
-
-                        if (savedPath.isNotBlank()) {
-                            Spacer(Modifier.height(16.dp))
-                            Text("Saved file:")
-                            Text(savedPath, style = MaterialTheme.typography.bodySmall)
-                        }
+                        Text("Folder: " + recordingsFolder(), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
         }
     }
 
-    private fun startRecording(onStarted: () -> Unit, onError: (String) -> Unit) {
-        try {
-            val folder = getExternalFilesDir(Environment.DIRECTORY_MUSIC)
-                ?: filesDir
-            if (!folder.exists()) folder.mkdirs()
+    private fun recordingsFolder() =
+        if (Build.VERSION.SDK_INT >= 31) "Recordings/CallRecordings" else "Music/CallRecordings"
 
-            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val output = File(folder, "Recording_$timestamp.m4a")
-
-            val newRecorder = if (android.os.Build.VERSION.SDK_INT >= 31) {
-                MediaRecorder(this)
-            } else {
-                @Suppress("DEPRECATION")
-                MediaRecorder()
+    private fun loadRecordings(): List<CallRecording> {
+        val folder = if (Build.VERSION.SDK_INT >= 31)
+            "${Environment.DIRECTORY_RECORDINGS}/CallRecordings/"
+        else "${Environment.DIRECTORY_MUSIC}/CallRecordings/"
+        val result = mutableListOf<CallRecording>()
+        val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME)
+        val selection = "${MediaStore.Audio.Media.RELATIVE_PATH} = ? AND ${MediaStore.Audio.Media.IS_PENDING} = 0"
+        contentResolver.query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, selection, arrayOf(folder),
+            "${MediaStore.Audio.Media.DATE_ADDED} DESC"
+        )?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idCol)
+                result += CallRecording(
+                    ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
+                    cursor.getString(nameCol)
+                )
             }
-
-            newRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
-            newRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            newRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            newRecorder.setOutputFile(output.absolutePath)
-            newRecorder.prepare()
-            newRecorder.start()
-
-            recorder = newRecorder
-            currentFile = output
-            onStarted()
-        } catch (error: Exception) {
-            recorder?.release()
-            recorder = null
-            currentFile?.delete()
-            currentFile = null
-            onError("Could not start recording: ${error.localizedMessage ?: "unknown error"}")
         }
+        return result
     }
 
-    private fun stopRecording(): File? {
-        val activeRecorder = recorder ?: return null
-        return try {
-            activeRecorder.stop()
-            currentFile
-        } catch (_: RuntimeException) {
-            currentFile?.delete()
-            null
-        } finally {
-            activeRecorder.release()
-            recorder = null
-            currentFile = null
-        }
+    private fun playRecording(uri: Uri) {
+        stopPlayback()
+        try {
+            player = MediaPlayer().apply {
+                setDataSource(this@MainActivity, uri)
+                setOnCompletionListener { stopPlayback() }
+                setOnErrorListener { _, _, _ -> stopPlayback(); true }
+                prepare()
+                start()
+            }
+            playingUri = uri
+        } catch (_: Exception) { stopPlayback() }
+    }
+
+    private fun stopPlayback() {
+        player?.runCatching { stop() }
+        player?.release()
+        player = null
+        playingUri = null
     }
 
     override fun onDestroy() {
-        recorder?.run {
-            try { stop() } catch (_: RuntimeException) { }
-            release()
-        }
-        recorder = null
+        stopPlayback()
         super.onDestroy()
     }
 }
